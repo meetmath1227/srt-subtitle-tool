@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT字幕中英分离工具</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+
+        body {
+            max-width: 1400px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            background-color: #f5f7fa;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 2rem;
+            color: #2d3748;
+        }
+
+        .upload-section {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+
+        .file-input {
+            margin: 1rem 0;
+            padding: 0.5rem;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 0.6rem 1.2rem;
+            border: none;
+            border-radius: 6px;
+            background-color: #4299e1;
+            color: white;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background-color: #3182ce;
+        }
+
+        button:disabled {
+            background-color: #a0aec0;
+            cursor: not-allowed;
+        }
+
+        .subtitle-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-top: 2rem;
+        }
+
+        .subtitle-box {
+            background: white;
+            padding: 1rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            min-height: 500px;
+        }
+
+        .subtitle-box h3 {
+            color: #2d3748;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid #e2e8f0;
+        }
+
+        textarea {
+            width: 100%;
+            height: calc(100% - 3rem);
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 0.8rem;
+            resize: vertical;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+
+        @media (max-width: 768px) {
+            .subtitle-container {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>SRT字幕中英分离工具</h1>
+        <p>上传SRT格式字幕文件，保留时间轴分离英文与中文字幕，导出标准SRT文件</p>
+    </div>
+
+    <div class="upload-section">
+        <input type="file" id="srtFile" class="file-input" accept=".srt" />
+        <div class="btn-group">
+            <button id="parseBtn" disabled>解析字幕</button>
+            <button id="exportEnBtn" disabled>导出英文字幕(SRT)</button>
+            <button id="exportZhBtn" disabled>导出中文字幕(SRT)</button>
+        </div>
+    </div>
+
+    <div class="subtitle-container">
+        <div class="subtitle-box">
+            <h3>英文字幕（标准SRT格式）</h3>
+            <textarea id="enSubtitle" readonly placeholder="解析后将自动显示英文字幕..."></textarea>
+        </div>
+        <div class="subtitle-box">
+            <h3>中文字幕（标准SRT格式）</h3>
+            <textarea id="zhSubtitle" readonly placeholder="解析后将自动显示中文字幕..."></textarea>
+        </div>
+    </div>
+
+    <script>
+        // 获取DOM元素
+        const fileInput = document.getElementById('srtFile');
+        const parseBtn = document.getElementById('parseBtn');
+        const exportEnBtn = document.getElementById('exportEnBtn');
+        const exportZhBtn = document.getElementById('exportZhBtn');
+        const enTextarea = document.getElementById('enSubtitle');
+        const zhTextarea = document.getElementById('zhSubtitle');
+
+        // 存储完整的SRT格式内容
+        let enSrtContent = '';
+        let zhSrtContent = '';
+
+        // 监听文件选择，启用解析按钮
+        fileInput.addEventListener('change', () => {
+            parseBtn.disabled = !fileInput.files.length;
+        });
+
+        // 解析SRT文件核心逻辑
+        parseBtn.addEventListener('click', async () => {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            // 重置数据
+            enSrtContent = '';
+            zhSrtContent = '';
+            enTextarea.value = '';
+            zhTextarea.value = '';
+
+            try {
+                // 读取文件文本
+                const text = await file.text();
+                // 按空行分割SRT字幕条目（标准SRT分隔符）
+                const entries = text.split(/\n\n+/).filter(item => item.trim());
+
+                // 遍历每个字幕块
+                entries.forEach(entry => {
+                    // 按行分割，过滤空行
+                    const lines = entry.split('\n').filter(line => line.trim());
+                    if (lines.length < 2) return; // 过滤无效条目
+
+                    // 提取固定结构：第一行=序号，第二行=时间轴，剩余行=字幕文本
+                    const indexLine = lines[0];       // 字幕序号
+                    const timeLine = lines[1];       // 时间轴
+                    const textLines = lines.slice(2); // 字幕内容行
+
+                    // 分离当前条目下的中英文文本
+                    const enLines = [];
+                    const zhLines = [];
+                    textLines.forEach(line => {
+                        const trimmed = line.trim();
+                        if (hasChineseChar(trimmed)) {
+                            zhLines.push(trimmed);
+                        } else {
+                            enLines.push(trimmed);
+                        }
+                    });
+
+                    // 拼接英文SRT块（保留序号+时间轴+英文文本）
+                    if (enLines.length > 0) {
+                        enSrtContent += `${indexLine}\n${timeLine}\n${enLines.join('\n')}\n\n`;
+                    }
+                    // 拼接中文SRT块（保留序号+时间轴+中文文本）
+                    if (zhLines.length > 0) {
+                        zhSrtContent += `${indexLine}\n${timeLine}\n${zhLines.join('\n')}\n\n`;
+                    }
+                });
+
+                // 渲染完整SRT格式到页面
+                enTextarea.value = enSrtContent.trim();
+                zhTextarea.value = zhSrtContent.trim();
+
+                // 启用导出按钮
+                exportEnBtn.disabled = false;
+                exportZhBtn.disabled = false;
+
+            } catch (error) {
+                alert('解析失败：' + error.message);
+            }
+        });
+
+        // 判断字符串是否包含中文字符
+        function hasChineseChar(str) {
+            // Unicode中文字符范围：\u4e00 - \u9fff
+            return /[\u4e00-\u9fff]/.test(str);
+        }
+
+        // 导出SRT文件通用函数
+        function exportSubtitle(content, filename) {
+            // SRT文件标准编码 UTF-8
+            const blob = new Blob([content], { type: 'application/x-subrip;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // 绑定导出事件
+        exportEnBtn.addEventListener('click', () => {
+            exportSubtitle(enTextarea.value, '英文字幕.srt');
+        });
+
+        exportZhBtn.addEventListener('click', () => {
+            exportSubtitle(zhTextarea.value, '中文字幕.srt');
+        });
+    </script>
+</body>
+</html>
